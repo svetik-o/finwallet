@@ -1,0 +1,131 @@
+from django.db import connection
+from finwallet.services import transfer_money
+from django.test.utils import CaptureQueriesContext
+from django.test import TestCase
+from django.contrib.auth import get_user_model
+User = get_user_model()
+from decimal import Decimal
+from django.db import IntegrityError
+from django.db.models import ProtectedError
+from finwallet.forms import TransferForm
+from .models import Account, Transaction
+from unittest.mock import patch
+from django.urls import reverse
+
+from django.contrib.auth.models import Group
+
+class FinWalletNegativeTests(TestCase):
+    def setUp(self):
+        self.user_a=User.objects.create_user(username='alice', password='Password123!')
+        self.user_b=User.objects.create_user(username='bob', password='Password123!')
+        manager_group, _=Group.objects.get_or_create(name="Manager")
+        self.manager = User.objects.create_user(username="manager",
+                                                password="StrongPassword123!")
+        self.manager.groups.add(manager_group)
+
+        self.acc_a=Account.objects.create(owner=self.user_a,acc_number="4081781000000001",balance=Decimal("1000.00"))
+        self.acc_b=Account.objects.create(owner=self.user_b,acc_number="4081781000000002",balance=Decimal("500.00"))
+
+    def test_cannot_view_foreign_account(self):
+        self.client.force_login(self.user_a)
+        response = self.client.get(f"/accounts/{self.acc_b.id}/")
+        self.assertEqual(response.status_code, 404)
+
+    def test_transfer_form_rejects_invalid_operations(self):
+        data_negative = {"from_account": self.acc_a.id,
+                         "to_acc_number": "4081781000000002",
+                         "amount": "-50.00"}
+        data_negative_1={"from_account": self.user_a.id,"to_acc_number": "4081781000000001","amount": "5000.00"}
+        data_same_account= {"from_account": self.acc_a.id,"to_acc_number": "4081781000000001","amount": "100.00"}
+
+        form = TransferForm(data=data_negative, user=self.user_a)
+        form_1 = TransferForm(data=data_negative_1, user=self.user_a)
+
+        self.assertFalse(form.is_valid())
+        self.assertFalse(form_1.is_valid())
+        self.assertFalse(
+            TransferForm(data=data_same_account, user=self.user_a).is_valid())
+
+    def test_client_cannot_access_manager_transactions(self):
+        self.client.force_login(self.user_a)
+        response = self.client.get("/manager/transactions/")
+        self.assertEqual(response.status_code, 403)
+
+
+
+
+    def test_n_plus_1_optimization_and_save_report(self):
+        self.user_a.is_superuser = True
+        self.user_a.save()
+        self.client.force_login(self.user_a)
+        # Создаём 10 операций для наглядного замера N+1
+        for i in range(10):
+            Transaction.objects.create(from_account=self.acc_a,to_account=self.acc_b,amount=Decimal("10.00"), status="COMPLETED",)
+
+        with (CaptureQueriesContext(connection) as queries_before):
+            txs=list(Transaction.objects.all())
+            for tx in txs:
+                tx.from_account.acc_number
+                tx.to_account.acc_number
+        count_before = len(queries_before)
+
+        with CaptureQueriesContext(connection) as queries_after:
+            response = self.client.get("/manager/transactions/")
+        count_after = len(queries_after)
+        self.assertLess(count_after,count_before)
+        self.assertNumQueries(count_after, self.client.get,
+                                  "/manager/transactions/")
+        with open("n_plus_1_report.md", "w", encoding="utf-8") as f:
+            f.write(f"До оптимизации:{count_before},После оптимизации:{count_after}\n")
+
+
+    def test_db_financial_constraints(self):
+        with self.assertRaises(IntegrityError):
+            Account.objects.create(owner=self.user_a,acc_number="ACC-NEG-01",currency="RUB",balance=Decimal("-10.00"))
+            Account.objects.create(from_account=self.acc_a,to_account=self.acc_b,amount=Decimal("0.00"),status="COMPLETED")
+
+
+    def test_zapret_nehvatka(self):
+        balance_a = self.acc_a.balance
+        balance_b = self.acc_b.balance
+        with self.assertRaises(ValueError):
+            transfer_money(self.acc_a.id, self.acc_b.id, Decimal("999999.00"))
+        self.acc_a.refresh_from_db()
+        self.acc_b.refresh_from_db()
+        self.assertEqual(self.acc_a.balance, balance_a)
+        self.assertEqual(self.acc_b.balance, balance_b)
+
+
+    def test_transaction_rollback_on_error(self):
+        balance_a = self.acc_a.balance
+        balance_b = self.acc_b.balance
+        with self.assertRaises(RuntimeError):
+            with patch("finwallet.services.Transaction.objects.create",side_effect=RuntimeError("Сбой БД")):
+                transfer_money(self.acc_a.id, self.acc_b.id, Decimal("100.00"))
+        self.acc_a.refresh_from_db()
+        self.acc_b.refresh_from_db()
+        self.assertEqual(self.acc_a.balance, balance_a)
+        self.assertEqual(self.acc_b.balance, balance_b)
+
+    def test_anonymous_access(self):
+        self.client.logout()
+        response = self.client.get(reverse("account_list"))
+        self.assertEqual(response.status_code, 302)
+
+    def test_client_role_access(self):
+        self.client.force_login(self.user_a)
+        response=self.client.get(reverse("account_list"))
+        self.assertEqual(response.status_code, 200)
+        response = self.client.get(reverse("account_detail", args=[self.acc_a.id]))
+        self.assertEqual(response.status_code, 200)
+        response = self.client.get(reverse("account_detail", args=[self.acc_b.id]))
+        self.assertEqual(response.status_code, 404)
+        response = self.client.get(reverse("manager_transactions"))
+        self.assertEqual(response.status_code, 403)
+
+    def test_manager_role_access(self):
+        self.client.force_login(self.manager)
+        response=self.client.get(reverse("manager_transactions"))
+        self.assertEqual(response.status_code, 200)
+        response=self.client.get(reverse("account_detail", args=[self.acc_a.id]))
+        self.assertEqual(response.status_code, 404)

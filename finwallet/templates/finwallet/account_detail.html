@@ -1,0 +1,50 @@
+{% extends "finwallet/base.html" %}
+{% block content %}
+
+<a href="{% url 'account_update' account.pk %}">«Изменить счёт»</a>
+<a href="{% url 'account_list' %}">Назад к счетам</a>
+
+<h1>{{ account.acc_number }}</h1>
+{{ account.balance }} {{ account.currency }}
+
+<form method="get">
+   <select name="type">
+    <option value="">Все</option>
+    <option value="in">Пополнения</option>
+    <option value="out">Списания</option>
+</select>
+   <select name="status">
+       <option value="">Любой</option>
+       <option value="COMPLETED">Выполнено</option>
+       <option value="FAILED">Отклонено</option>
+   </select>
+        <input type="date" name="date_from" value="{{ selected_date_from }}">
+        <input type="date" name="date_to" value="{{ selected_date_to }}">
+        <button type="submit">Фильтр</button>
+        <a href="{% url 'account_detail' account.pk %}">Сбросить</a>
+
+</form>
+<div class="card p-3 mb-3">
+    <p>Поступления {{ total_income }} {{ account.currency }}</p>
+     <p> Расходы {{ total_expense }} {{ account.currency }}</p>
+        <p> Итого {{ net_flow }} {{ account.currency }}</p>
+    </div>
+
+<h3>История операций</h3>
+
+{% for tx in transactions %}
+<ul class="list-group">
+    <li class="list-group-item">
+{{ tx.created_at|date:"d.m.Y H:i" }}
+
+{{ tx.from_account.acc_number|default:"Списание" }}
+{{ tx.to_account.acc_number|default:"Пополнение" }}
+
+{{ tx.amount }}
+{{ tx.status }}
+        </li>
+    {% empty %}
+<li class="list-group-item">Операций не найдено.</li>
+{% endfor %}
+    </ul>
+{% endblock %}

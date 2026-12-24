@@ -1,0 +1,14 @@
+{% extends "finwallet/base.html" %}
+{% block content %}
+{% if user.is_authenticated %}
+
+  {{ user.username }}
+  {{ accounts_count }}
+  {{ total_balance }}
+
+<a href="{% url 'account_list' %}"></a>
+
+
+{% endif %}
+{% endblock %}
+

@@ -1,0 +1,63 @@
+{% extends "finwallet/base.html" %}
+{% block content %}
+<p>
+    <h1>Все счета пользователя</h1>
+</p>
+<a href="{% url 'home' %}">На главную</a>
+<!--{% if messages %} &lt;!&ndash; 1. Всплывающие уведомления (успех или ошибка перевода) &ndash;&gt;-->
+<!--        <ul>{% for message in messages %}-->
+<!--            <li><strong>{{ message }}</strong></li>-->
+<!--            {% endfor %}-->
+<!--            {%endif%}-->
+<!--            </ul>-->
+<!-- 2. Список счетов текущего пользователя -->
+<h2>Мои счета</h2>
+ <ul>
+     {% for acc in accounts %}
+     <li>
+         <a href="{% url 'account_detail' acc.pk %}">Счёт №{{ acc.acc_number }}</a>— Баланс: <strong>{{ acc.balance }} {{ acc.currency }}</strong></li>
+        {% empty %}
+        <li>У вас пока нет открытых счетов.</li>
+        {% endfor %}
+</ul>
+<a href="{% url 'account_create' %}" class="btn btn-success mb-3">Открыть новый счёт</a>
+<!-- 3. Форма перевода денег -->
+    <h2>Перевести средства</h2>
+<form method="post" action="{% url 'make_transfer' %}">
+     {% csrf_token %}
+    {{ form.as_p }}
+<!--            <label>Счёт списания:</label>-->
+<!--         <select name="from_account" required>-->
+<!--                {% for acc in accounts %}-->
+<!--             <option value="{{ acc.id }}">{{ acc.acc_number }} ({{ acc.balance }} {{ acc.currency }})</option>-->
+<!--                {% endfor %}-->
+<!--            </select>-->
+<!--        </p>-->
+
+<!--    <p>-->
+<!--            <label>Номер счёта получателя:</label><br>-->
+<!--            <input type="text" name="to_account" placeholder="Например, 4081781000000002" required>-->
+<!--        </p>-->
+
+<!--        <p>-->
+<!--            <label>Сумма перевода:</label><br>-->
+<!--            <input type="number" step="0.01" min="0.01" name="amount" placeholder="100.00" required>-->
+
+        <button type="submit">Перевести</button>
+    </form>
+
+    <!-- 4. История последних операций -->
+    <h2>История транзакций</h2>
+    <ul>
+        {% for tx in transactions %}
+            <li>
+                {{ tx.created_at|date:"d.m.Y H:i" }} |
+                От: {{ tx.from_account.acc_number|default:"Пополнение" }} →
+                Кому: {{ tx.to_account.acc_number|default:"Списание" }} |
+                Сумма: <strong>{{ tx.amount }}</strong> ({{ tx.status }})
+            </li>
+        {% empty %}
+            <li>Операций пока нет.</li>
+        {% endfor %}
+ </ul>
+{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "finwallet/base.html" %}
+{% block content %}
+<p>
+    <h1>Все транзакции по всем счетам</h1>
+</p>
+<ul class="list-group">
+    {% for tx in transactions %}
+    <li class="list-group-item">
+	{{ tx.created_at|date:"d.m.Y H:i" }}
+	 {{ tx.from_account.acc_number|default:"Пополнение" }}
+     {{ tx.to_account.acc_number|default:"Списание" }}
+    {{ tx.amount }} ({{ tx.status }})
+	</li>
+    {% empty %}
+    <li class="list-group-item">Операций в банке пока нет </li>
+{% endfor %}
+</ul>
+{% endblock %}
