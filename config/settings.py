@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     "recipes.apps.RecipesConfig",
+    'rest_framework',
 
 ]
 
@@ -79,18 +80,24 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.postgresql',
-        'NAME': os.getenv("POSTGRES_DB", "finwallet"),
-        "USER": os.getenv("POSTGRES_USER", "finwallet_user"),
-        "PASSWORD": os.getenv("POSTGRES_PASSWORD", "finwallet_pass"),
-        "HOST": os.getenv("POSTGRES_HOST", "db"),
-        "PORT": os.getenv("POSTGRES_PORT", "5432"),
-
-
+if os.getenv("POSTGRES_HOST"):
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.getenv("POSTGRES_DB", "finwallet"),
+            "USER": os.getenv("POSTGRES_USER", "finwallet_user"),
+            "PASSWORD": os.getenv("POSTGRES_PASSWORD", "finwallet_pass"),
+            "HOST": os.getenv("POSTGRES_HOST", "db"),
+            "PORT": os.getenv("POSTGRES_PORT", "5432"),
+        }
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+        }
+    }
 
 
 # HOST — «адрес сервера базы». Внутри сети Docker база данных будет называться просто db.
@@ -161,3 +168,8 @@ CELERY_TASK_SERIALIZER = "json"
 CELERY_BEAT_SCHEDULE={
 "daily-reconciliation": {"task": "finwallet.tasks.daily_reconciliation_task", "schedule": 30.0 }}
 
+REST_FRAMEWORK = {
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.IsAuthenticated",
+    ],
+}

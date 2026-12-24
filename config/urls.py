@@ -18,8 +18,11 @@ from django.contrib import admin
 from django.urls import path,include
 from django.contrib.auth import views as auth_views
 from finwallet.views import health_check
+from rest_framework.routers import DefaultRouter
+from finwallet.api_views import AccountReadOnlyViewSet
 
-
+router = DefaultRouter()
+router.register("accounts", AccountReadOnlyViewSet, basename="api-account")
 redirect_authenticated_user=True
 
 urlpatterns = [
@@ -29,4 +32,5 @@ urlpatterns = [
     path("accounts/login/", auth_views.LoginView.as_view(redirect_authenticated_user=True), name="login"),
     path('accounts/', include('django.contrib.auth.urls')),
     path("health/", health_check, name="health_check"),
+    path("api/", include(router.urls)),
 ]
