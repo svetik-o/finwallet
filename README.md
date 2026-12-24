@@ -20,7 +20,7 @@ flowchart TD
 
     Web -->|ORM, select_for_update,\nCheckConstraint| DB[("PostgreSQL 16\n(db:5432)")]
     Web -->|Кэш отчётов с версионированием\nи TTL| Redis[("Redis 7\n(redis:6379)")]
-    Web -->|.delay(tx.id)| Redis
+    Web -->|.delay tx.id| Redis
 
     Redis -->|Очередь задач| Worker["Celery Worker\n(отправка чеков + autoretry)"]
     Beat["Celery Beat\n(расписание)"] -->|Периодическая сверка| Redis
@@ -64,9 +64,9 @@ flowchart TD
    docker compose exec web python manage.py createsuperuser
    ```
 4. Проверьте состояние сервисов (`health-check`):
-   * Откройте `http://127.0.0` — ожидаемый ответ: `{"status": "ok", "db": "ok", "redis": "ok"}`.
+   * Откройте `http://127.0.0.1:8000/health/` — ожидаемый ответ: `{"status": "ok", "db": "ok", "redis": "ok"}`.
 
----
+---git ls-files
 
 ## Запуск автотестов
 
