@@ -14,12 +14,17 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+from finwallet.views import health_check
 from django.contrib import admin
 from django.urls import path,include
 from django.contrib.auth import views as auth_views
-from finwallet.views import health_check
+from finwallet.api_views import (
+    AccountReadOnlyViewSet,
+    TransactionDetailAPIView,
+    TransactionListCreateAPIView,
+)
 from rest_framework.routers import DefaultRouter
-from finwallet.api_views import AccountReadOnlyViewSet
+
 
 router = DefaultRouter()
 router.register("accounts", AccountReadOnlyViewSet, basename="api-account")
@@ -33,4 +38,6 @@ urlpatterns = [
     path('accounts/', include('django.contrib.auth.urls')),
     path("health/", health_check, name="health_check"),
     path("api/", include(router.urls)),
+    path("api/transactions/", TransactionListCreateAPIView.as_view(), name="api-transaction-list"),
+    path("api/transactions/<int:pk>/", TransactionDetailAPIView.as_view(), name="api-transaction-detail"),
 ]
