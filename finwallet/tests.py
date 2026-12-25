@@ -11,8 +11,11 @@ from finwallet.forms import TransferForm
 from .models import Account, Transaction
 from unittest.mock import patch
 from django.urls import reverse
-
+from django.test import RequestFactory
+from finwallet.serializers import TransactionSerializer
 from django.contrib.auth.models import Group
+from rest_framework.test import APIClient
+
 
 class FinWalletNegativeTests(TestCase):
     def setUp(self):
@@ -50,9 +53,6 @@ class FinWalletNegativeTests(TestCase):
         self.client.force_login(self.user_a)
         response = self.client.get("/manager/transactions/")
         self.assertEqual(response.status_code, 403)
-
-
-
 
     def test_n_plus_1_optimization_and_save_report(self):
         self.user_a.is_superuser = True
@@ -129,3 +129,63 @@ class FinWalletNegativeTests(TestCase):
         self.assertEqual(response.status_code, 200)
         response=self.client.get(reverse("account_detail", args=[self.acc_a.id]))
         self.assertEqual(response.status_code, 404)
+
+
+    def test_transaction_serializer_structured_errors(self):
+        request = RequestFactory().post("/api/transactions/")
+        request.user = self.user_a
+
+        # 1. Сумма <= 0 -> ошибка в поле amount
+        s_zero = TransactionSerializer(
+            data={"from_account": self.acc_a.id, "to_account": self.acc_b.id, "amount": "0.00"},
+            context={"request": request}, )
+        self.assertFalse(s_zero.is_valid())
+        self.assertIn("amount", s_zero.errors)
+
+        # 2. Нехватка средств -> ошибка в поле amount
+        s_insufficient = TransactionSerializer(
+            data={"from_account": self.acc_a.id, "to_account": self.acc_b.id, "amount": "999999.00"},
+            context={"request": request},
+        )
+        self.assertFalse(s_insufficient.is_valid())
+        self.assertIn("amount", s_insufficient.errors)
+
+        # 3. Перевод самому себе -> ошибка в поле to_account
+        s_same = TransactionSerializer(
+            data={"from_account": self.acc_a.id, "to_account": self.acc_a.id, "amount": "100.00"},
+            context={"request": request},
+        )
+        self.assertFalse(s_same.is_valid())
+        self.assertIn("to_account", s_same.errors)
+
+        # 4. Попытка перевода с чужого счёта -> ошибка в поле from_account
+        s_foreign = TransactionSerializer(
+            data={"from_account": self.acc_b.id, "to_account": self.acc_a.id, "amount": "100.00"},
+            context={"request": request},
+        )
+        self.assertFalse(s_foreign.is_valid())
+        self.assertIn("from_account", s_foreign.errors)
+
+    def test_api_role_permissions_and_object_isolation(self):
+        api = APIClient()
+         # Создаём транзакцию между user_a и user_b и отдельную закрытую транзакцию только для user_b
+        tx_ab = Transaction.objects.create(from_account=self.acc_a, to_account=self.acc_b,
+                amount=Decimal("50.00"), status="COMPLETED" )
+        acc_b2 = Account.objects.create(owner=self.user_b,acc_number="4081781000000099",  balance=Decimal("300.00"))
+        tx_only_b = Transaction.objects.create(from_account=self.acc_b, to_account=acc_b2, amount=Decimal("20.00"), status="COMPLETED")
+
+            # 1. Клиент user_a: свой счёт (200), чужой счёт по ID (404), реестр менеджера (403)
+        api.force_authenticate(user=self.user_a)
+        self.assertEqual(api.get(f"/api/accounts/{self.acc_a.id}/").status_code, 200)
+        self.assertEqual(api.get(f"/api/accounts/{self.acc_b.id}/").status_code, 404)
+        self.assertEqual(api.get(f"/api/transactions/{tx_ab.id}/").status_code, 200)
+        self.assertEqual(api.get(f"/api/transactions/{tx_only_b.id}/").status_code, 404)
+        self.assertEqual(api.get("/api/manager/transactions/").status_code,403)
+# 2. Сотрудник manager: реестр всех операций (200), прямой доступ к клиентскому счёту по ID (404)
+        api.force_authenticate(user=self.manager)
+        self.assertEqual(api.get("/api/manager/transactions/").status_code, 200)
+        self.assertEqual(api.get(f"/api/accounts/{self.acc_a.id}/").status_code, 404)
+
+
+
+

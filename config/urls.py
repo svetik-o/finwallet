@@ -20,14 +20,18 @@ from django.urls import path,include
 from django.contrib.auth import views as auth_views
 from finwallet.api_views import (
     AccountReadOnlyViewSet,
-    TransactionDetailAPIView,
-    TransactionListCreateAPIView,
+    ManagerTransactionReadOnlyViewSet,
+    TransactionViewSet,
 )
+
+
 from rest_framework.routers import DefaultRouter
 
 
 router = DefaultRouter()
 router.register("accounts", AccountReadOnlyViewSet, basename="api-account")
+router.register("manager/transactions", ManagerTransactionReadOnlyViewSet, basename="api-manager-transaction")
+router.register("transactions", TransactionViewSet, basename="api-transaction")
 redirect_authenticated_user=True
 
 urlpatterns = [
@@ -38,6 +42,7 @@ urlpatterns = [
     path('accounts/', include('django.contrib.auth.urls')),
     path("health/", health_check, name="health_check"),
     path("api/", include(router.urls)),
-    path("api/transactions/", TransactionListCreateAPIView.as_view(), name="api-transaction-list"),
-    path("api/transactions/<int:pk>/", TransactionDetailAPIView.as_view(), name="api-transaction-detail"),
+    # path("api/transactions/", TransactionListCreateAPIView.as_view(), name="api-transaction-list"),
+    # path("api/transactions/<int:pk>/", TransactionDetailAPIView.as_view(), name="api-transaction-detail"),
+
 ]
