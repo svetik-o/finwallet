@@ -6,8 +6,8 @@ from .services import transfer_money
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from .permissions import IsManagerOrStaff, IsOwnerOrParticipant
-
-
+from rest_framework import filters
+from rest_framework.pagination import PageNumberPagination
 class AccountReadOnlyViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = AccountSerializer
     permission_classes = [permissions.IsAuthenticated, IsOwnerOrParticipant]
@@ -15,15 +15,35 @@ class AccountReadOnlyViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         return Account.objects.filter(owner=self.request.user)
 
+class Pagin(PageNumberPagination):
+    page_size = 10
+    page_size_query_param = "page_size"
+    max_page_size = 50
+
 
 class TransactionViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
     mixins.RetrieveModelMixin,viewsets.GenericViewSet,):
     serializer_class = TransactionSerializer
     permission_classes = [permissions.IsAuthenticated, IsOwnerOrParticipant]
-
+    pagination_class = Pagin
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ["from_account__acc_number", "to_account__acc_number", "status"]
+    ordering_fields=["amount", "created_at"]
+    ordering= ["-created_at"]
     def get_queryset(self):
-        return (Transaction.objects.select_related("from_account","to_account").filter( Q(from_account__owner=self.request.user) | Q(to_account__owner=self.request.user)).order_by("-created_at"))
-
+        queryset = Transaction.objects.select_related("from_account","to_account").filter( Q(from_account__owner=self.request.user) | Q(to_account__owner=self.request.user))
+        date_from = self.request.query_params.get("date_from")
+        if date_from:
+            queryset = queryset.filter(created_at__date__gte=date_from)
+        date_to = self.request.query_params.get("date_to")
+        if date_to:
+            queryset = queryset.filter(created_at__date__lte=date_to)
+        tx_type = self.request.query_params.get("type")
+        if tx_type=="incoming":
+            queryset = queryset.filter(to_account__owner=self.request.user)
+        elif tx_type == "outgoing":
+            queryset = queryset.filter(from_account__owner=self.request.user)
+        return queryset
     def perform_create(self, serializer):
         from_acc = serializer.validated_data["from_account"]
         to_acc = serializer.validated_data["to_account"]
@@ -79,3 +99,4 @@ class ManagerTransactionReadOnlyViewSet(viewsets.ReadOnlyModelViewSet):
 #
 # class TransactionDetailAPIView(TransactionBaseAPIView, generics.RetrieveAPIView):
 #     pass
+
