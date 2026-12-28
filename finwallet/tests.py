@@ -15,6 +15,9 @@ from django.test import RequestFactory
 from finwallet.serializers import TransactionSerializer
 from django.contrib.auth.models import Group
 from rest_framework.test import APIClient
+from datetime import timedelta
+from rest_framework_simplejwt.tokens import AccessToken
+
 
 
 class FinWalletNegativeTests(TestCase):
@@ -185,6 +188,44 @@ class FinWalletNegativeTests(TestCase):
         api.force_authenticate(user=self.manager)
         self.assertEqual(api.get("/api/manager/transactions/").status_code, 200)
         self.assertEqual(api.get(f"/api/accounts/{self.acc_a.id}/").status_code, 404)
+
+        def test_jwt_lifecycle_and_invalid_tokens(self):
+            api = APIClient()
+
+            # 1. Получение пары токенов (access и refresh)
+            token_resp = api.post(
+                "/api/token/",
+                {"username": self.user_a.username, "password": "password123"},
+                format="json",
+            )
+            self.assertEqual(token_resp.status_code, 200)
+            access_token = token_resp.data["access"]
+            refresh_token = token_resp.data["refresh"]
+
+            # 2. Доступ с рабочим access-токеном -> 200 OK
+            api.credentials(HTTP_AUTHORIZATION=f"Bearer {access_token}")
+            self.assertEqual(api.get("/api/accounts/").status_code, 200)
+
+            # 3. Обновление токена через /api/token/refresh/ -> 200 OK
+            refresh_resp = api.post("/api/token/refresh/",
+                                    {"refresh": refresh_token}, format="json")
+            self.assertEqual(refresh_resp.status_code, 200)
+            self.assertIn("access", refresh_resp.data)
+
+            # 4. Отсутствующий токен -> 401 Unauthorized
+            api.credentials()  # очищаем заголовок Authorization
+            self.assertEqual(api.get("/api/accounts/").status_code, 401)
+
+            # 5. Недействительный (битый/поддельный) токен -> 401 Unauthorized
+            api.credentials(HTTP_AUTHORIZATION="Bearer invalid.fake.token123")
+            self.assertEqual(api.get("/api/accounts/").status_code, 401)
+
+            # 6. Истёкший токен (срок жизни -1 минута) -> 401 Unauthorized
+            expired_token = AccessToken.for_user(self.user_a)
+            expired_token.set_exp(lifetime=timedelta(minutes=-1))
+            api.credentials(HTTP_AUTHORIZATION=f"Bearer {str(expired_token)}")
+            self.assertEqual(api.get("/api/accounts/").status_code, 401)
+
 
 
 

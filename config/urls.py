@@ -24,8 +24,9 @@ from finwallet.api_views import (
     TransactionViewSet,
 )
 
-
 from rest_framework.routers import DefaultRouter
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+
 
 
 router = DefaultRouter()
@@ -42,6 +43,9 @@ urlpatterns = [
     path('accounts/', include('django.contrib.auth.urls')),
     path("health/", health_check, name="health_check"),
     path("api/", include(router.urls)),
+    path("api/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
+    path("api/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+
     # path("api/transactions/", TransactionListCreateAPIView.as_view(), name="api-transaction-list"),
     # path("api/transactions/<int:pk>/", TransactionDetailAPIView.as_view(), name="api-transaction-detail"),
 
