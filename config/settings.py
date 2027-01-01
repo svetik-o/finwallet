@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 import os
 from dotenv import load_dotenv
 
+
 load_dotenv()
 from pathlib import Path
 
@@ -25,7 +26,13 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+
+    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.LimitOffsetPagination',
+    'PAGE_SIZE': 100,
+
+"DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
+
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
@@ -61,6 +68,8 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     "recipes.apps.RecipesConfig",
     'rest_framework',
+    'drf_spectacular',
+
 
 ]
 
@@ -73,6 +82,7 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     "finwallet.middleware.RequestLoggingMiddleware",
+
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -195,8 +205,9 @@ CELERY_TASK_SERIALIZER = "json"
 CELERY_BEAT_SCHEDULE={
 "daily-reconciliation": {"task": "finwallet.tasks.daily_reconciliation_task", "schedule": 30.0 }}
 
-REST_FRAMEWORK = {
-    "DEFAULT_PERMISSION_CLASSES": [
-        "rest_framework.permissions.IsAuthenticated",
-    ],
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "FinWallet API",
+    "DESCRIPTION": "API кошелька для управления счетами и идемпотентными переводами",
+    "VERSION": "1.0.0",
 }

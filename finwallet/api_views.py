@@ -9,7 +9,9 @@ from .permissions import IsManagerOrStaff, IsOwnerOrParticipant
 from rest_framework import filters,status
 from rest_framework.pagination import PageNumberPagination
 from .services import IdempotencyConflictError
+from drf_spectacular.utils import OpenApiExample, OpenApiParameter, extend_schema
 
+@extend_schema(summary="Счета текущего пользователя")
 class AccountReadOnlyViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = AccountSerializer
     permission_classes = [permissions.IsAuthenticated, IsOwnerOrParticipant]
@@ -32,6 +34,37 @@ class TransactionViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
     search_fields = ["from_account__acc_number", "to_account__acc_number", "status"]
     ordering_fields=["amount", "created_at"]
     ordering= ["-created_at"]
+
+
+    @extend_schema(
+        summary="Создать идемпотентный денежный перевод",
+        description="Проводит списание и зачисление средств. При повторном запросе с тем же Idempotency-Key возвращает сохранённый чек со статусом 200.",
+        parameters=[
+            OpenApiParameter(
+                name="Idempotency-Key",
+                type=str,
+                location=OpenApiParameter.HEADER,
+                required=True,
+                description="Уникальный ключ идемпотентности операции",
+            )
+        ],
+        responses={
+            201: TransactionSerializer,
+            200: TransactionSerializer,
+            400: OpenApiExample(
+                "Ошибка валидации или отсутствие ключа",
+                value={"detail": "Заголовок Idempotency-Key обязателен."},
+                response_only=True,
+                status_codes=["400"],
+            ),
+            422: OpenApiExample(
+                "Конфликт параметров идемпотентности",
+                value={"detail": "Этот Idempotency-Key уже использован для операции с другими параметрами."},
+                response_only=True,
+                status_codes=["422"],
+            ),
+        },
+    )
 
     def create(self, request, *args, **kwargs):
         idempotency_key = request.headers.get("Idempotency-Key")
@@ -73,6 +106,8 @@ class TransactionViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
     #     tx = transfer_money(from_acc.id, to_acc.id, amount)
     #     serializer.instance = tx
 
+
+    @extend_schema(summary="Сводка доходов и расходов пользователя")
     @action(detail=False, methods=["get"], url_path="summary")
     def summary(self, request):
         incoming = ( Transaction.objects.filter(
@@ -95,7 +130,7 @@ class TransactionViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
                 }
             )
 
-
+@extend_schema(summary="Реестр всех операций (только для сотрудников)")
 class ManagerTransactionReadOnlyViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = TransactionSerializer
     permission_classes = [permissions.IsAuthenticated, IsManagerOrStaff]
