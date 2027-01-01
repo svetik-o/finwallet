@@ -276,7 +276,25 @@ class FinWalletNegativeTests(TestCase):
             HTTP_IDEMPOTENCY_KEY="idem-key-001",
         )
         self.assertEqual(resp_conflict.status_code, 422)
+    def test_api_success_and_pagination(self):
+        # 1. Подготовка (кто стучится и какие данные отправляет)
+        api = APIClient()
+        api.force_authenticate(user=self.user_a)
 
+        # 2. Действие (отправляем GET или POST запрос)
+        resp = api.post("/api/transactions/",{"from_account": self.acc_a.id, "to_account":self.acc_b.id ,
+         "amount": "10.00"}, format = "json", HTTP_IDEMPOTENCY_KEY = "success-key-001")
+
+        # 3. Проверка (какой код ответа и какие данные ждём)
+        self.assertEqual(resp.status_code, 201)
+        for i in range(2):
+            Transaction.objects.create(from_account=self.acc_a, to_account=self.acc_b, amount=Decimal("10.00"),status="COMPLETED",)
+
+        resp_page1=api.get("/api/transactions/?page_size=2")
+        self.assertEqual(resp_page1.status_code, 200)
+        self.assertEqual(resp_page1.data["count"], 3)
+        self.assertEqual(len(resp_page1.data["results"]), 2)
+        self.assertIsNotNone(resp_page1.data["next"])
 
 
 
