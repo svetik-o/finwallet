@@ -6,8 +6,10 @@ from .services import transfer_money
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from .permissions import IsManagerOrStaff, IsOwnerOrParticipant
-from rest_framework import filters
+from rest_framework import filters,status
 from rest_framework.pagination import PageNumberPagination
+from .services import IdempotencyConflictError
+
 class AccountReadOnlyViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = AccountSerializer
     permission_classes = [permissions.IsAuthenticated, IsOwnerOrParticipant]
@@ -30,6 +32,26 @@ class TransactionViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
     search_fields = ["from_account__acc_number", "to_account__acc_number", "status"]
     ordering_fields=["amount", "created_at"]
     ordering= ["-created_at"]
+
+    def create(self, request, *args, **kwargs):
+        idempotency_key = request.headers.get("Idempotency-Key")
+        if not idempotency_key:
+            return Response({"detail": "Заголовок Idempotency-Key обязателен."},  status=status.HTTP_400_BAD_REQUEST)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        from_acc = serializer.validated_data["from_account"]
+        to_acc = serializer.validated_data["to_account"]
+        amount = serializer.validated_data["amount"]
+        try:
+            tx, created = transfer_money(from_acc.id, to_acc.id, amount,idempotency_key=idempotency_key)
+        except IdempotencyConflictError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        out = self.get_serializer(tx)
+        http_status = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+        return Response(out.data, status=http_status)
+
     def get_queryset(self):
         queryset = Transaction.objects.select_related("from_account","to_account").filter( Q(from_account__owner=self.request.user) | Q(to_account__owner=self.request.user))
         date_from = self.request.query_params.get("date_from")
@@ -44,12 +66,12 @@ class TransactionViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
         elif tx_type == "outgoing":
             queryset = queryset.filter(from_account__owner=self.request.user)
         return queryset
-    def perform_create(self, serializer):
-        from_acc = serializer.validated_data["from_account"]
-        to_acc = serializer.validated_data["to_account"]
-        amount = serializer.validated_data["amount"]
-        tx = transfer_money(from_acc.id, to_acc.id, amount)
-        serializer.instance = tx
+    # def perform_create(self, serializer):
+    #     from_acc = serializer.validated_data["from_account"]
+    #     to_acc = serializer.validated_data["to_account"]
+    #     amount = serializer.validated_data["amount"]
+    #     tx = transfer_money(from_acc.id, to_acc.id, amount)
+    #     serializer.instance = tx
 
     @action(detail=False, methods=["get"], url_path="summary")
     def summary(self, request):
