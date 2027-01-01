@@ -227,6 +227,57 @@ class FinWalletNegativeTests(TestCase):
             self.assertEqual(api.get("/api/accounts/").status_code, 401)
 
 
+    def test_api_idempotent_transfer_statuses(self):
+        api = APIClient()
+        api.force_authenticate(user=self.user_a)
+        payload = {
+            "from_account": self.acc_a.id,
+            "to_account": self.acc_b.id,
+            "amount": "100.00",
+        }
+
+        # 1. Запрос без заголовка Idempotency-Key -> 400 Bad Request
+        resp_no_key = api.post("/api/transactions/", payload, format="json")
+        self.assertEqual(resp_no_key.status_code, 400)
+
+        # 2. Первый запрос с уникальным ключом -> 201 Created, баланс уменьшился на 100
+        resp_first = api.post(
+            "/api/transactions/",
+            payload,
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="idem-key-001",
+        )
+        self.assertEqual(resp_first.status_code, 201)
+        self.acc_a.refresh_from_db()
+        balance_after_first = self.acc_a.balance
+
+        # 3. Повторный дубль с тем же ключом и данными -> 200 OK, баланс НЕ изменился
+        resp_repeat = api.post(
+            "/api/transactions/",
+            payload,
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="idem-key-001",
+        )
+        self.assertEqual(resp_repeat.status_code, 200)
+        self.assertEqual(resp_repeat.data["id"], resp_first.data["id"])
+        self.acc_a.refresh_from_db()
+        self.assertEqual(self.acc_a.balance, balance_after_first)
+
+        # 4. Повтор с тем же ключом, но другой суммой -> 422 Unprocessable Entity
+        conflict_payload = {
+            "from_account": self.acc_a.id,
+            "to_account": self.acc_b.id,
+            "amount": "200.00",
+        }
+        resp_conflict = api.post(
+            "/api/transactions/",
+            conflict_payload,
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="idem-key-001",
+        )
+        self.assertEqual(resp_conflict.status_code, 422)
+
+
 
 
 

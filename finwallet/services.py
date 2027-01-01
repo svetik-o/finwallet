@@ -15,29 +15,31 @@ def transfer_money(from_acc_id: int, to_acc_id: int, amount: Decimal,idempotency
        - (tx, False) -> найден дубль по ключу (во views отдадим 200 OK).
        """
     # ШАГ 1. Быстрая проверка до блокировки счетов
-    existing_tx = Transaction.objects.filter(idempotency_key=idempotency_key).first()
-    if existing_tx:_validate_same_payload(existing_tx, from_account_id, to_account_id, amount)
-        return existing_tx, False
+    if idempotency_key:
+        existing_tx = Transaction.objects.filter(idempotency_key=idempotency_key).first()
+        if existing_tx:
+            _validate_same_payload(existing_tx, from_acc_id, to_acc_id, amount)
+            return existing_tx, False
 
     try:
         # ШАГ 2. Атомарная транзакция БД ("всё или ничего")
         with transaction.atomic():
             # Блокируем оба счёта строго по возрастанию ID (защита от Deadlock)
-            account_ids = sorted([from_account_id, to_account_id])
+            account_ids = sorted([from_acc_id, to_acc_id])
             accounts = {
                 acc.id: acc
                 for acc in
                 Account.objects.select_for_update().filter(id__in=account_ids)
             }
 
-            from_account = accounts.get(from_account_id)
-            to_account = accounts.get(to_account_id)
+            from_account = accounts.get(from_acc_id)
+            to_account = accounts.get(to_acc_id)
 
             if not from_account or not to_account:
-                raise ValidationError("Один из счетов не найден.")
+                raise ValueError("Один из счетов не найден.")
 
             if from_account.balance < amount:
-                raise ValidationError("Недостаточно средств на счёте.")
+                raise ValueError("Недостаточно средств на счёте.")
 
             # Двигаем балансы
             from_account.balance -= amount
@@ -51,23 +53,22 @@ def transfer_money(from_acc_id: int, to_acc_id: int, amount: Decimal,idempotency
                 to_account=to_account,
                 amount=amount,
                 status="COMPLETED",
-                idempotency_key=idempotency_key,
-            )
+                idempotency_key=idempotency_key,)
             return tx, True
 
     except IntegrityError:
         # ШАГ 3. Защита от гонки (два одинаковых запроса пришли в одну миллисекунду)
         existing_tx = Transaction.objects.get(idempotency_key=idempotency_key)
-        _validate_same_payload(existing_tx, from_account_id, to_account_id, amount)
+        _validate_same_payload(existing_tx, from_acc_id, to_acc_id, amount)
         return existing_tx, False
 
 
-    def _validate_same_payload(tx: Transaction, from_account_id: int, to_account_id: int, amount: Decimal,) -> None:
-        """Проверяет, что клиент не подменил данные, отправив старый ключ."""
-        if (tx.from_account_id != from_account_id
-                or tx.to_account_id != to_account_id
-                or tx.amount != amount ):
-            raise IdempotencyConflictError( "Этот Idempotency-Key уже использован для операции с другими параметрами.")
+def _validate_same_payload(tx: Transaction, from_acc_id: int, to_acc_id: int, amount: Decimal,) -> None:
+    """Проверяет, что клиент не подменил данные, отправив старый ключ."""
+    if (tx.from_account_id != from_acc_id
+        or tx.to_account_id != to_acc_id
+        or tx.amount != amount ):
+        raise IdempotencyConflictError( "Этот Idempotency-Key уже использован для операции с другими параметрами.")
 
 
 
